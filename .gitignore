@@ -21,3 +21,6 @@ backend/storage/
 .vscode/
 .idea/
 .DS_Store
+
+# Editor swap files
+*.swp

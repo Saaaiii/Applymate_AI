@@ -1,3 +1,4 @@
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -8,18 +9,18 @@ from app.models.parsed_resume import ParsedResume
 from app.schemas.parsed_resume import ParsedResumeResponse
 from app.services.resume_structurer import structure_resume
 
+
 router = APIRouter(
     prefix="/api/resumes",
     tags=["Resume Parsing"]
 )
 
 
-@router.post(
-    "/{resume_id}/parse",
-    response_model=ParsedResumeResponse
-)
-def parse_resume(resume_id: int, db: Session = Depends(get_db)):
-
+@router.post("/{resume_id}/parse", response_model=ParsedResumeResponse)
+def parse_resume(
+    resume_id: int,
+    db: Session = Depends(get_db)
+):
     resume = db.query(Resume).filter(
         Resume.id == resume_id
     ).first()
@@ -36,48 +37,38 @@ def parse_resume(resume_id: int, db: Session = Depends(get_db)):
 
     if not extraction:
         raise HTTPException(
-            status_code=409,
-            detail="Extract resume text before parsing."
+            status_code=404,
+            detail="Extracted resume text not found. Extract the resume first."
         )
 
-    try:
-        parsed_data = structure_resume(extraction.extracted_text)
+    parsed_data = structure_resume(extraction.extracted_text)
 
-        parsed_resume = db.query(ParsedResume).filter(
-            ParsedResume.resume_id == resume_id
-        ).first()
+    existing_parsed = db.query(ParsedResume).filter(
+        ParsedResume.resume_id == resume_id
+    ).first()
 
-        if parsed_resume:
-            parsed_resume.parsed_data = parsed_data
-        else:
-            parsed_resume = ParsedResume(
-                resume_id=resume_id,
-                parsed_data=parsed_data
-            )
-            db.add(parsed_resume)
-
-        db.commit()
-        db.refresh(parsed_resume)
-
-        return parsed_resume
-
-    except Exception:
-        db.rollback()
-        raise HTTPException(
-            status_code=500,
-            detail="Unable to structure resume information."
+    if existing_parsed:
+        existing_parsed.parsed_data = parsed_data
+        existing_parsed.parser_version = 2
+    else:
+        existing_parsed = ParsedResume(
+            resume_id=resume_id,
+            parsed_data=parsed_data,
+            parser_version=2
         )
+        db.add(existing_parsed)
+
+    db.commit()
+    db.refresh(existing_parsed)
+
+    return existing_parsed
 
 
-@router.get(
-    "/{resume_id}/parsed",
-    response_model=ParsedResumeResponse
-)
+@router.get("/{resume_id}/parsed", response_model=ParsedResumeResponse)
 def get_parsed_resume(
     resume_id: int,
     db: Session = Depends(get_db)
 ):
-
     parsed_resume = db.query(ParsedResume).filter(
         ParsedResume.resume_id == resume_id
     ).first()
@@ -85,7 +76,7 @@ def get_parsed_resume(
     if not parsed_resume:
         raise HTTPException(
             status_code=404,
-            detail="Resume has not been parsed yet."
+            detail="Parsed resume not found."
         )
 
     return parsed_resume

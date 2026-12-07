@@ -1,58 +1,72 @@
+
 import re
 
 
-SECTION_HEADINGS = {
+SECTION_ALIASES = {
     "summary": [
         "summary",
         "professional summary",
         "profile",
         "career objective",
-        "objective",
-        "about me"
+        "professional profile",
+        "about me",
+        "objective"
     ],
     "skills": [
         "skills",
         "technical skills",
-        "core competencies",
+        "core skills",
         "key skills",
-        "technical expertise"
+        "technical expertise",
+        "competencies",
+        "technologies"
     ],
     "experience": [
         "experience",
         "work experience",
         "professional experience",
         "employment history",
+        "work history",
         "internship",
-        "internships"
+        "internships",
+        "professional background"
     ],
     "projects": [
         "projects",
         "personal projects",
         "academic projects",
-        "key projects"
+        "key projects",
+        "project experience"
     ],
     "education": [
         "education",
+        "educational qualifications",
         "academic background",
-        "educational qualifications"
+        "academic qualifications",
+        "qualifications"
     ],
     "certifications": [
         "certifications",
         "certificates",
-        "licenses and certifications"
+        "licenses",
+        "professional certifications"
     ]
 }
 
 
 def normalize_heading(line: str) -> str:
-    return re.sub(r"[^a-z0-9 ]", "", line.lower()).strip()
+    cleaned = line.strip().lower()
+    cleaned = re.sub(r"[:\-\s]+$", "", cleaned)
+    cleaned = re.sub(r"^[\d.\s]+", "", cleaned)
+    cleaned = re.sub(r"[^a-z\s]", "", cleaned)
+    return " ".join(cleaned.split())
 
 
 def identify_section(line: str):
-    heading = normalize_heading(line)
+    normalized = normalize_heading(line)
 
-    for section, headings in SECTION_HEADINGS.items():
-        if heading in headings:
+    for section, aliases in SECTION_ALIASES.items():
+        if normalized in aliases:
             return section
 
     return None
@@ -60,72 +74,85 @@ def identify_section(line: str):
 
 def extract_contact(text: str) -> dict:
     email_match = re.search(
-        r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+        r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
         text
     )
 
     phone_match = re.search(
-        r"(?<!\w)(?:\+?\d[\d\s().-]{7,}\d)(?!\w)",
+        r"(?<!\d)(?:\+?\d{1,3}[-.\s]?)?"
+        r"(?:\d{3,5}[-.\s]?)?\d{5,10}(?!\d)",
         text
     )
 
-    links = re.findall(
-        r"https?://[^\s|]+",
+    urls = re.findall(
+        r"https?://[^\s,]+|www\.[^\s,]+",
         text,
-        flags=re.IGNORECASE
+        re.IGNORECASE
+    )
+
+    linkedin_match = next(
+        (url for url in urls if "linkedin.com" in url.lower()),
+        None
+    )
+
+    github_match = next(
+        (url for url in urls if "github.com" in url.lower()),
+        None
     )
 
     return {
         "email": email_match.group(0) if email_match else None,
         "phone": phone_match.group(0).strip() if phone_match else None,
-        "links": links
+        "linkedin": linkedin_match,
+        "github": github_match,
+        "other_links": urls
     }
 
 
 def structure_resume(text: str) -> dict:
-    lines = [
-        line.strip()
-        for line in text.splitlines()
-        if line.strip()
-    ]
-
     sections = {
-        "summary": [],
-        "skills": [],
-        "experience": [],
-        "projects": [],
-        "education": [],
-        "certifications": [],
-        "other": []
+        section: []
+        for section in SECTION_ALIASES
     }
+
+    sections["other"] = []
 
     current_section = "other"
 
-    for line in lines:
-        detected_section = identify_section(line)
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
 
-        if detected_section:
-            current_section = detected_section
+        if not line:
+            continue
+
+        identified_section = identify_section(line)
+
+        if identified_section:
+            current_section = identified_section
             continue
 
         sections[current_section].append(line)
 
-    # Convert skill section into individual entries.
-    skills_text = "\n".join(sections["skills"])
+    skills = []
 
-    skills = [
-        item.strip()
-        for item in re.split(r"[,;|\n]", skills_text)
-        if item.strip()
-    ]
+    for line in sections["skills"]:
+        parts = re.split(r"[,;|•]", line)
+
+        for part in parts:
+            skill = part.strip(" -*\t")
+
+            if skill and skill not in skills:
+                skills.append(skill)
 
     return {
         "contact": extract_contact(text),
         "sections": sections,
         "skills": skills,
         "parser_notes": [
-            "Sections are identified using heading-based rules.",
-            "Unrecognized content is preserved under other.",
-            "Extracted information should be reviewed by the user."
-        ]
+            "Rule-based resume parser.",
+            "Section recognition supports common heading variations.",
+            "Review extracted information before using it.",
+            "Original extracted resume text is preserved separately."
+        ],
+        "parser_version": 2
     }
